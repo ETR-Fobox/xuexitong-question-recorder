@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>学习通题库记录器 · 本地演示</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --brand: #0f766e;
+      --bg: #f1f5f9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 20px 80px;
+      background:
+        radial-gradient(900px 420px at 85% -5%, #ccfbf1 0, transparent 60%),
+        linear-gradient(180deg, #f8fafc 0%, var(--bg) 100%);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    }
+    main {
+      width: min(820px, 100%);
+      margin: 0 auto;
+    }
+    .hero {
+      margin-bottom: 18px;
+      padding: 22px 24px;
+      border: 1px solid rgba(15, 118, 110, .15);
+      border-radius: 20px;
+      background: rgba(255, 255, 255, .86);
+      box-shadow: 0 18px 50px rgba(15, 23, 42, .08);
+    }
+    .eyebrow {
+      margin-bottom: 8px;
+      color: var(--brand);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .12em;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(22px, 4vw, 30px);
+      letter-spacing: -.02em;
+    }
+    .hero p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.75;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .toolbar button {
+      min-height: 38px;
+      padding: 9px 14px;
+      border: 1px solid var(--brand);
+      border-radius: 10px;
+      background: var(--brand);
+      color: #fff;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.2;
+      cursor: pointer;
+    }
+    .toolbar button:hover { background: #115e59; }
+    .toolbar button.secondary {
+      border-color: #cbd5e1;
+      background: #fff;
+      color: #334155;
+    }
+    .toolbar button.secondary:hover { background: #f8fafc; }
+    .toolbar span { color: var(--muted); font-size: 12px; }
+    #questions {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .TiMu {
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: #fff;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, .05);
+    }
+    /* 模拟真实作业页：整页题目被一个外层 .TiMu 包住，脚本不能把它当成一道题 */
+    #fanyaMarking {
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+    .Zy_TItle .clearfix { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+    .Zy_TItle .fl { font-style: normal; color: var(--muted); }
+    .newZy_TItle { color: var(--brand); font-weight: 700; }
+    .qtContent, .fontLabel { font-size: 15px; line-height: 1.75; }
+    .Zy_ulTop { list-style: none; margin: 12px 0 0; padding: 0; }
+    .Zy_ulTop li {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+      padding: 9px 11px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #f8fafc;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    .num_option, .num_option_dx { flex: none; color: var(--brand); font-weight: 800; }
+    .mark_answer {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border: 1px solid #e2e8f0;
+      border-left: 3px solid #f59e0b;
+      border-radius: 10px;
+      background: #f8fafc;
+      color: #475569;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .mark_key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+    .colorDeep { color: #0f766e; font-weight: 700; }
+    .colorGreen { color: #047857; font-weight: 700; }
+    .marking_cuo { color: #dc2626; font-weight: 800; }
+    .marking_dui { color: #059669; font-weight: 800; }
+    .qtAnalysis { margin-top: 5px; color: #64748b; font-size: 11px; }
+    .notice-line {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: #ecfdf5;
+      color: #166534;
+      font-size: 12px;
+      line-height: 1.65;
+    }
+    .math {
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: #f0fdfa;
+      color: #0f766e;
+      font-family: Consolas, "Courier New", monospace;
+    }
+    @media (max-width: 560px) {
+      body { padding: 16px 12px 80px; }
+      .hero { padding: 18px; }
+      .TiMu { padding: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="hero">
+      <div class="eyebrow">LOCAL DEMO</div>
+      <h1>学习通题库记录器 · 本地演示</h1>
+      <p>
+        这个页面只用于演示脚本的识别效果，题目是虚构的。右下角应出现“题库”面板，
+        首次加载会出现 5 道题；点击下方“模拟新增一题”后，脚本应自动再收录一题。
+        这 5 道题还带有模拟的批改结果（4 道错题），面板中会显示“订正模式”，
+        可导出错题和正确答案统计。本页的题库保存在内存里，刷新页面会清空。
+      </p>
+    </section>
+
+    <div class="toolbar">
+      <button type="button" id="add-question">模拟新增一题</button>
+      <button type="button" class="secondary" id="reload-page">重新加载演示</button>
+      <span>直接打开本文件即可；请保持脚本文件在同一目录。</span>
+    </div>
+
+    <div class="fanyaMarking TiMu" id="fanyaMarking">
+      <div id="questions">
+      <div class="TiMu newTiMu" typeName="单选题">
+        <div class="Zy_TItle clearfix">
+          <i class="fl">1</i>
+          <div class="clearfix">
+            <div class="newZy_TItle">【单选题】</div>
+            <div class="qtContent">在 OSI 参考模型中，负责路由选择的是（ ）。</div>
+          </div>
+        </div>
+        <ul class="Zy_ulTop qdDetail">
+          <li><span class="num_option">A</span><span class="answer_p">物理层</span></li>
+          <li><span class="num_option">B</span><span class="answer_p">网络层</span></li>
+          <li><span class="num_option">C</span><span class="answer_p">传输层</span></li>
+          <li><span class="num_option">D</span><span class="answer_p">会话层</span></li>
+        </ul>
+        <div class="mark_answer">
+          <div class="mark_key">
+            <span class="colorDeep">我的答案：<span class="stuAnswerContent">A</span></span>
+            <span class="colorGreen">正确答案：<span class="rightAnswerContent">B</span></span>
+            <span class="marking_cuo">✗</span>
+          </div>
+          <div class="qtAnalysis">路由器根据目的地址选择路径，工作在网络层。</div>
+        </div>
+      </div>
+
+      <div class="TiMu" typename="多选题">
+        <div class="Zy_TItle clearfix">
+          <i class="fl">2</i>
+          <div class="clearfix">
+            <div class="fontLabel">【多选题】以下哪些属于计算机网络拓扑结构？</div>
+          </div>
+        </div>
+        <ul class="Zy_ulTop">
+          <li><span class="num_option_dx">A</span>星形结构</li>
+          <li><span class="num_option_dx">B</span>总线形结构</li>
+          <li><span class="num_option_dx">C</span>环形结构</li>
+          <li><span class="num_option_dx">D</span>协议形结构</li>
+        </ul>
+        <div class="mark_answer">
+          <div class="mark_key">
+            <span class="colorDeep">我的答案：<span class="stuAnswerContent">A</span></span>
+            <span class="colorGreen">正确答案：<span class="rightAnswerContent">AB</span></span>
+            <span class="marking_cuo">✗</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="TiMu">
+        <div class="Zy_TItle clearfix">
+          <i class="fl">3</i>
+          <div class="clearfix">
+            <div class="fontLabel">【判断题】IP 地址用于在网络中标识主机所在的网络及主机。</div>
+          </div>
+        </div>
+        <ul class="Zy_ulTop">
+          <li data="true" qtype="3"><span class="num_option">A</span><span class="answer_p">正确</span></li>
+          <li data="false" qtype="3"><span class="num_option">B</span><span class="answer_p">错误</span></li>
+        </ul>
+        <div class="mark_answer">
+          <div class="mark_key">
+            <span class="colorDeep">我的答案：<span class="stuAnswerContent">A</span></span>
+            <span class="colorGreen">正确答案：<span class="rightAnswerContent">A</span></span>
+            <span class="marking_dui">✓</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="TiMu" data-question-type="填空题">
+        <div class="Zy_TItle clearfix">
+          <i class="fl">4</i>
+          <div class="clearfix">
+            <div class="qtContent">HTTP 的默认端口号是 ____。</div>
+          </div>
+        </div>
+        <input type="text" aria-label="填空输入框" placeholder="请输入答案">
+        <div class="mark_answer">
+          <div class="mark_key">
+            <span class="colorDeep">我的答案：<span class="stuAnswerContent">8080</span></span>
+            <span class="colorGreen">正确答案：<span class="rightAnswerContent">80</span></span>
+            <span class="marking_cuo">✗</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="TiMu" data-question-type="简答题">
+        <div class="Zy_TItle clearfix">
+          <i class="fl">5</i>
+          <div class="clearfix">
+            <div class="qtContent">
+              简述 <span class="MathJax"><script type="math/tex">x^2 + y^2 = z^2</script></span>
+              的几何意义，并说明图中
+              <img alt="单位圆" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Ccircle cx='16' cy='16' r='12' fill='%230f766e'/%3E%3C/svg%3E">
+              的含义。
+            </div>
+          </div>
+        </div>
+        <textarea rows="3" placeholder="请输入答案"></textarea>
+        <div class="mark_answer">
+          <div class="mark_key">
+            <span class="colorDeep">我的答案：<span class="stuAnswerContent">不知道</span></span>
+            <span class="colorGreen">正确答案：<span class="rightAnswerContent">单位圆表示满足 x²+y²=1 的点集</span></span>
+            <span class="marking_cuo">✗</span>
+          </div>
+        </div>
+      </div>
+      </div>
+    </div>
+
+    <div class="notice-line">
+      提示：如果右下角没有出现面板，请确认 <code>学习通题库记录器.user.js</code>
+      和本文件放在同一目录；也可以把本页拖入浏览器后刷新一次。
+    </div>
+  </main>
+
+  <script>
+    // 本地演示用的 GM 存储模拟，避免依赖 Tampermonkey 环境。
+    (function () {
+      const mockStore = Object.create(null);
+      const clone = (value) => {
+        if (value === undefined) { return undefined; }
+        return JSON.parse(JSON.stringify(value));
+      };
+      window.GM_getValue = function (key, fallback) {
+        if (Object.prototype.hasOwnProperty.call(mockStore, key)) {
+          return clone(mockStore[key]);
+        }
+        return fallback;
+      };
+      window.GM_setValue = function (key, value) {
+        mockStore[key] = clone(value);
+      };
+      window.GM_addValueChangeListener = function () {};
+      window.GM_registerMenuCommand = function () {};
+    })();
+
+    // 本地演示用的内存文件夹，避免依赖真实磁盘权限。
+    class DemoFileHandle {
+      constructor(name) {
+        this.name = name;
+        this.kind = 'file';
+        this.content = '';
+      }
+      async queryPermission() { return 'granted'; }
+      async requestPermission() { return 'granted'; }
+      async getFile() {
+        return new Blob([this.content], { type: 'text/plain;charset=utf-8' });
+      }
+      async createWritable() {
+        const handle = this;
+        let buffer = '';
+        return {
+          async write(data) { buffer += String(data); },
+          async close() { handle.content = buffer; },
+          async abort() {}
+        };
+      }
+    }
+
+    class DemoDirectoryHandle {
+      constructor(name) {
+        this.name = name;
+        this.kind = 'directory';
+        this.files = new Map();
+      }
+      async queryPermission() { return 'granted'; }
+      async requestPermission() { return 'granted'; }
+      async isSameEntry(other) { return other === this; }
+      async getFileHandle(name, options = {}) {
+        if (this.files.has(name)) { return this.files.get(name); }
+        if (!options.create) {
+          throw new DOMException('not found', 'NotFoundError');
+        }
+        const handle = new DemoFileHandle(name);
+        this.files.set(name, handle);
+        return handle;
+      }
+      async *entries() {
+        for (const entry of this.files.entries()) {
+          yield entry;
+        }
+      }
+    }
+
+    const demoDirectory = new DemoDirectoryHandle('演示文件夹');
+    window.showDirectoryPicker = async function () {
+      return demoDirectory;
+    };
+
+    let added = 0;
+
+    document.getElementById('add-question').addEventListener('click', function () {
+      added += 1;
+      const wrapper = document.createElement('div');
+      wrapper.className = 'TiMu newTiMu';
+      wrapper.setAttribute('typeName', '单选题');
+      wrapper.innerHTML = `
+        <div class="Zy_TItle clearfix">
+          <i class="fl">${5 + added}</i>
+          <div class="clearfix">
+            <div class="newZy_TItle">【单选题】</div>
+            <div class="qtContent">模拟新增第 ${added} 题：以下哪种设备主要工作在数据链路层？（ ）</div>
+          </div>
+        </div>
+        <ul class="Zy_ulTop qdDetail">
+          <li><span class="num_option">A</span><span class="answer_p">集线器</span></li>
+          <li><span class="num_option">B</span><span class="answer_p">交换机</span></li>
+          <li><span class="num_option">C</span><span class="answer_p">路由器</span></li>
+          <li><span class="num_option">D</span><span class="answer_p">中继器</span></li>
+        </ul>
+      `;
+      document.getElementById('questions').appendChild(wrapper);
+    });
+
+    document.getElementById('reload-page').addEventListener('click', function () {
+      window.location.reload();
+    });
+  </script>
+
+  <script src="./学习通题库记录器.user.js"></script>
+</body>
+</html>
