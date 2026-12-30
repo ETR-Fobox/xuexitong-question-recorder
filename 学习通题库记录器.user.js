@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通作业题库记录器（TXT）
 // @namespace    local.chaoxing.question-bank
-// @version      1.3.2
+// @version      1.3.3
 // @description  在学习通作业/考试页面自动记录题干与选项，按题干去重并累积成题库。选择一个文件夹后，每个作业/考试可新建并命名一个题库 TXT，也支持选择题库继续加题或结束记录；错题订正为独立标签页。只读采集，不自动作答。
 // @author       ETRFobox
 // @match        *://chaoxing.com/*
@@ -43,8 +43,7 @@
   const DEFAULT_SETTINGS = {
     autoCapture: true,
     autoWrite: true,
-    folderOrigin: '',
-    folderName: ''
+    folderOrigin: ''
   };
   const DEFAULT_SESSION = {
     currentFile: '',
@@ -227,33 +226,11 @@
   }
 
   function formatDateTime(date) {
-    return (
-      date.getFullYear() +
-      '-' +
-      pad2(date.getMonth() + 1) +
-      '-' +
-      pad2(date.getDate()) +
-      ' ' +
-      pad2(date.getHours()) +
-      ':' +
-      pad2(date.getMinutes()) +
-      ':' +
-      pad2(date.getSeconds())
-    );
+    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
   }
 
   function makeTimestampedFileName(prefix, date) {
-    return (
-      prefix +
-      '_' +
-      date.getFullYear() +
-      pad2(date.getMonth() + 1) +
-      pad2(date.getDate()) +
-      '_' +
-      pad2(date.getHours()) +
-      pad2(date.getMinutes()) +
-      '.txt'
-    );
+    return `${prefix}_${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}_${pad2(date.getHours())}${pad2(date.getMinutes())}.txt`;
   }
 
   function makeExportFileName(date) {
@@ -1901,10 +1878,7 @@
         lines.push(`提示：${question.warning}`);
       }
       lines.push('题干：');
-      const stemLines = cleanMultiline(question.stem).split('\n');
-      for (const stemLine of stemLines) {
-        lines.push(stemLine);
-      }
+      lines.push(...cleanMultiline(question.stem).split('\n'));
 
       const options = Array.isArray(question.options) ? question.options : [];
       if (options.length) {
@@ -1934,16 +1908,14 @@
       return null;
     }
 
-    const headers = [];
-    const headerPattern = /^【(\d+)】(.*)$/gm;
-    let match;
-    while ((match = headerPattern.exec(text))) {
-      headers.push({
+    const headers = Array.from(
+      text.matchAll(/^【(\d+)】(.*)$/gm),
+      (match) => ({
         start: match.index,
-        end: headerPattern.lastIndex,
+        end: match.index + match[0].length,
         type: typeText(match[2]) || TYPE_FALLBACK
-      });
-    }
+      })
+    );
 
     const questions = [];
     for (let index = 0; index < headers.length; index += 1) {
@@ -2143,10 +2115,6 @@
     }
   }
 
-  function updateCorrectionQuestions(questions) {
-    updateCorrectionFrame('top', questions, location.href.split('#')[0]);
-  }
-
   function formatCorrectionAnswer(info) {
     if (!info || !info.raw) {
       return '';
@@ -2172,15 +2140,8 @@
       if (!info || !info.raw) {
         return;
       }
-      if (info.letters) {
-        const text = (info.parts || [])
-          .map((part) => oneLine(part.text))
-          .filter(Boolean)
-          .join('；');
-        lines.push(`${number}.${info.letters}${text ? ' ' + text : ''}`);
-      } else {
-        lines.push(`${number}. ${oneLine(info.raw)}`);
-      }
+      const value = formatCorrectionAnswer(info);
+      lines.push(`${number}.${info.letters ? value : ' ' + value}`);
     });
     return lines.length ? lines.join('\r\n') + '\r\n' : '';
   }
@@ -2215,9 +2176,7 @@
         );
       }
       lines.push('题干：');
-      for (const stemLine of cleanMultiline(question.stem).split('\n')) {
-        lines.push(stemLine);
-      }
+      lines.push(...cleanMultiline(question.stem).split('\n'));
       const options = Array.isArray(question.options) ? question.options : [];
       if (options.length) {
         lines.push('选项：');
@@ -2227,9 +2186,7 @@
       }
       if (question.analysis) {
         lines.push('答案解析：');
-        for (const analysisLine of cleanMultiline(question.analysis).split('\n')) {
-          lines.push(analysisLine);
-        }
+        lines.push(...cleanMultiline(question.analysis).split('\n'));
       }
       if (index < list.length - 1) {
         lines.push('');
@@ -2285,7 +2242,7 @@
   let folderListLoading = false;
   let pendingNewBankKey = '';
   let bankOpInFlight = false;
-  let fileHandleState = 'none'; // none | unsupported | otherOrigin | prompt | denied | granted | invalid
+  let fileHandleState = 'none'; // none | unsupported | otherOrigin | prompt | denied | granted
   let fileLastError = '';
   let fileWriteInFlight = false;
   let pendingFileSync = null;
@@ -2324,20 +2281,6 @@
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error || new Error('保存文件句柄失败'));
     }).finally(() => db.close());
-  }
-
-  async function removeFolderHandle() {
-    try {
-      const db = await openHandleDb();
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction(HANDLE_STORE_NAME, 'readwrite');
-        tx.objectStore(HANDLE_STORE_NAME).delete(HANDLE_KEY);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error || new Error('删除文件句柄失败'));
-      }).finally(() => db.close());
-    } catch (error) {
-      console.warn('[学习通题库] 删除文件句柄失败', error);
-    }
   }
 
   async function loadFolderHandle() {
@@ -2383,9 +2326,6 @@
     if (!HAS_FILE_SYSTEM_ACCESS) {
       return '不支持';
     }
-    if (fileHandleState === 'invalid') {
-      return '已失效';
-    }
     if (fileHandleState === 'otherOrigin') {
       return '需重选';
     }
@@ -2401,16 +2341,55 @@
     return '未选择';
   }
 
-  function currentBankLabel() {
-    return hasActiveBank() ? session.currentFile : '未开始';
-  }
-
   function hasActiveBank() {
     return Boolean(session.currentFile && folderHandle);
   }
 
   function canRecordToBank() {
     return hasActiveBank() && fileHandleState === 'granted';
+  }
+
+  async function saveCurrentBankForSwitch(options) {
+    const opts = options || {};
+    if (!session.currentFile) {
+      return true;
+    }
+    return syncTxtFile({
+      requestPermission: Boolean(opts.requestPermission),
+      manual: false,
+      allowEmpty: true
+    });
+  }
+
+  function setCurrentBankSession(fileName, handle, manualContinue) {
+    session.currentFile = fileName;
+    session.currentKey = getCurrentAssessmentKey();
+    session.manualContinue = Boolean(manualContinue);
+    session.dismissedKey = '';
+    writeSession();
+    fileHandle = handle;
+    fileHandleState = 'granted';
+  }
+
+  function clearCurrentBankSession(options) {
+    const opts = options || {};
+    session.currentFile = '';
+    session.currentKey = '';
+    session.manualContinue = false;
+    session.dismissedKey = opts.dismissedKey || '';
+    writeSession();
+    fileHandle = null;
+    store.set(BANK_KEY, makeEmptyBank());
+    sessionStartCount = 0;
+    lastBankStamp = '';
+  }
+
+  function forgetCurrentBankFile() {
+    session.currentFile = '';
+    session.currentKey = '';
+    session.manualContinue = false;
+    writeSession();
+    fileHandle = null;
   }
 
   async function ensureCurrentBankFile(requestPermission) {
@@ -2507,13 +2486,9 @@
       console.warn('[学习通题库] 写入 TXT 失败', error);
       const errorName = error && error.name ? error.name : '';
       if (errorName === 'NotFoundError') {
-        fileHandle = null;
         fileHandleState = 'granted';
         fileLastError = '';
-        session.currentFile = '';
-        session.currentKey = '';
-        session.manualContinue = false;
-        writeSession();
+        forgetCurrentBankFile();
         if (typeof notice === 'function') {
           notice('当前题库文件已不存在。', 'error');
         }
@@ -2594,6 +2569,36 @@
     }
   }
 
+  async function attachFolderHandle(handle, options) {
+    const opts = options || {};
+    folderHandle = handle;
+    fileHandleState = await queryHandlePermission(handle);
+    if (fileHandleState !== 'granted' && opts.requestPermission) {
+      fileHandleState = await requestHandlePermission(handle);
+    }
+    fileLastError = '';
+    try {
+      await saveFolderHandle(handle);
+    } catch (error) {
+      console.warn('[学习通题库] 无法持久保存文件夹授权', error);
+    }
+    settings.folderOrigin = location.origin;
+    writeSettings(settings);
+    updateUI();
+    if (fileHandleState === 'granted') {
+      await refreshBankFiles();
+      if (session.currentFile) {
+        try {
+          fileHandle = await folderHandle.getFileHandle(session.currentFile);
+        } catch (error) {
+          forgetCurrentBankFile();
+        }
+      }
+    }
+    maybeCheckAssessmentSession();
+    updateUI();
+  }
+
   async function applyFolderHandle(handle) {
     if (!handle) {
       return;
@@ -2610,59 +2615,16 @@
 
     if (session.currentFile && !sameFolder) {
       if (previous) {
-        const saved = await syncTxtFile({
-          requestPermission: true,
-          manual: false,
-          allowEmpty: true
-        });
+        const saved = await saveCurrentBankForSwitch({ requestPermission: true });
         if (!saved) {
           notice('当前题库未保存，未更换文件夹。', 'error');
           return;
         }
       }
-      session.currentFile = '';
-      session.currentKey = '';
-      session.manualContinue = false;
-      session.dismissedKey = '';
-      writeSession();
-      fileHandle = null;
-      store.set(BANK_KEY, makeEmptyBank());
-      sessionStartCount = 0;
-      lastBankStamp = '';
+      clearCurrentBankSession();
     }
 
-    folderHandle = handle;
-    fileHandleState = await queryHandlePermission(handle);
-    if (fileHandleState !== 'granted') {
-      fileHandleState = await requestHandlePermission(handle);
-    }
-    fileLastError = '';
-    try {
-      await saveFolderHandle(handle);
-    } catch (error) {
-      console.warn('[学习通题库] 无法持久保存文件夹授权', error);
-    }
-    settings.folderOrigin = location.origin;
-    settings.folderName = handle.name;
-    writeSettings(settings);
-
-    updateUI();
-    if (fileHandleState === 'granted') {
-      await refreshBankFiles();
-      if (session.currentFile) {
-        try {
-          fileHandle = await folderHandle.getFileHandle(session.currentFile);
-        } catch (error) {
-          fileHandle = null;
-          session.currentFile = '';
-          session.currentKey = '';
-          session.manualContinue = false;
-          writeSession();
-        }
-      }
-    }
-    maybeCheckAssessmentSession();
-    updateUI();
+    await attachFolderHandle(handle, { requestPermission: true });
   }
 
   async function restoreFolderHandle() {
@@ -2690,25 +2652,7 @@
         maybeCheckAssessmentSession();
         return;
       }
-      folderHandle = handle;
-      fileHandleState = await queryHandlePermission(handle);
-      fileLastError = '';
-      if (fileHandleState === 'granted') {
-        await refreshBankFiles();
-        if (session.currentFile) {
-          try {
-            fileHandle = await folderHandle.getFileHandle(session.currentFile);
-          } catch (error) {
-            fileHandle = null;
-            session.currentFile = '';
-            session.currentKey = '';
-            session.manualContinue = false;
-            writeSession();
-          }
-        }
-      }
-      updateUI();
-      maybeCheckAssessmentSession();
+      await attachFolderHandle(handle, { requestPermission: false });
     } catch (error) {
       console.warn('[学习通题库] 恢复文件夹句柄失败', error);
       fileHandleState = 'none';
@@ -2720,28 +2664,16 @@
   function assessmentKeyFromUrl(url) {
     try {
       const parsed = new URL(url, location.href);
-      const hashParams = (() => {
-        const hash = parsed.hash || '';
-        if (!hash || hash.indexOf('=') < 0) {
-          return null;
-        }
-        try {
-          return new URLSearchParams(hash.replace(/^#/, ''));
-        } catch (error) {
-          return null;
-        }
-      })();
+      const params = new URLSearchParams(
+        [parsed.search.replace(/^\?/, ''), parsed.hash.replace(/^#/, '')]
+          .filter(Boolean)
+          .join('&')
+      );
       const getAny = (keys) => {
         for (const key of keys) {
-          const value = parsed.searchParams.get(key);
+          const value = params.get(key);
           if (value) {
             return value;
-          }
-          if (hashParams) {
-            const hashValue = hashParams.get(key);
-            if (hashValue) {
-              return hashValue;
-            }
           }
         }
         return '';
@@ -2822,7 +2754,7 @@
         try {
           const file = await handle.getFile();
           const header = (await file.slice(0, 80).text()).replace(/^\uFEFF/, '');
-          if (_startsWithBankHeader(header)) {
+          if (header.startsWith('学习通题库')) {
             files.push({ name, handle });
           }
         } catch (error) {
@@ -2839,10 +2771,6 @@
       renderBankSelect();
       updateUI();
     }
-  }
-
-  function _startsWithBankHeader(text) {
-    return text.startsWith('学习通题库');
   }
 
   function renderBankSelect() {
@@ -2869,25 +2797,17 @@
       files.length === 0;
   }
 
-  function findBankFileEntry(name) {
-    return folderBankFiles.find((item) => item.name === name) || null;
-  }
-
   async function activateBankFile(fileName) {
     if (!folderHandle || fileHandleState !== 'granted' || bankOpInFlight) {
       return false;
     }
-    const entry = findBankFileEntry(fileName);
+    const entry = folderBankFiles.find((item) => item.name === fileName) || null;
     if (!entry) {
       notice('题库不存在。', 'warn');
       return false;
     }
     if (session.currentFile && session.currentFile !== fileName) {
-      const saved = await syncTxtFile({
-        requestPermission: false,
-        manual: false,
-        allowEmpty: true
-      });
+      const saved = await saveCurrentBankForSwitch();
       if (!saved) {
         notice('当前题库未保存，未切换。', 'error');
         return false;
@@ -2907,13 +2827,7 @@
         notice('切换题库失败。', 'error');
         return false;
       }
-      session.currentFile = fileName;
-      session.currentKey = getCurrentAssessmentKey();
-      session.manualContinue = true;
-      session.dismissedKey = '';
-      writeSession();
-      fileHandle = entry.handle;
-      fileHandleState = 'granted';
+      setCurrentBankSession(fileName, entry.handle, true);
       sessionStartCount = parsed.questions.length;
       lastBankStamp = bankStamp(parsed);
       hideNewBankForm();
@@ -3017,11 +2931,7 @@
     }
 
     if (session.currentFile) {
-      const saved = await syncTxtFile({
-        requestPermission: false,
-        manual: false,
-        allowEmpty: true
-      });
+      const saved = await saveCurrentBankForSwitch();
       if (!saved) {
         notice('当前题库未保存，未新建。', 'error');
         return false;
@@ -3032,13 +2942,7 @@
     renderBankSelect();
     try {
       const handle = await folderHandle.getFileHandle(fileName, { create: true });
-      session.currentFile = fileName;
-      session.currentKey = getCurrentAssessmentKey();
-      session.manualContinue = false;
-      session.dismissedKey = '';
-      writeSession();
-      fileHandle = handle;
-      fileHandleState = 'granted';
+      setCurrentBankSession(fileName, handle, false);
       fileLastError = '';
       store.set(BANK_KEY, makeEmptyBank());
       sessionStartCount = 0;
@@ -3070,10 +2974,8 @@
     if (!session.currentFile) {
       return true;
     }
-    const saved = await syncTxtFile({
-      requestPermission: Boolean(opts.requestPermission),
-      manual: false,
-      allowEmpty: true
+    const saved = await saveCurrentBankForSwitch({
+      requestPermission: Boolean(opts.requestPermission)
     });
     if (!saved) {
       if (!opts.silent) {
@@ -3082,17 +2984,11 @@
       return false;
     }
     const oldKey = session.currentKey;
-    session.currentFile = '';
-    session.currentKey = '';
-    session.manualContinue = false;
-    session.dismissedKey = opts.forNewAssessment
-      ? ''
-      : (getCurrentAssessmentKey() || oldKey);
-    writeSession();
-    fileHandle = null;
-    store.set(BANK_KEY, makeEmptyBank());
-    sessionStartCount = 0;
-    lastBankStamp = '';
+    clearCurrentBankSession({
+      dismissedKey: opts.forNewAssessment
+        ? ''
+        : (getCurrentAssessmentKey() || oldKey)
+    });
     pendingNewBankKey = '';
     hideNewBankForm();
     renderBankSelect();
@@ -3109,25 +3005,6 @@
     }
     lastNewBankNoticeKey = pendingNewBankKey;
     notice(message, 'warn');
-  }
-
-  async function promptNewBankForAssessment(key) {
-    pendingNewBankKey = key;
-    if (!ui) {
-      return;
-    }
-    if (!folderHandle) {
-      openPanel('bank');
-      noticeNewBankPending('请先选择文件夹。');
-      return;
-    }
-    if (fileHandleState !== 'granted') {
-      openPanel('bank');
-      noticeNewBankPending('请先授权文件夹。');
-      return;
-    }
-    openPanel('bank');
-    showNewBankForm(true);
   }
 
   async function maybeCheckAssessmentSession() {
@@ -3164,7 +3041,8 @@
           silent: true
         });
         if (ended) {
-          await promptNewBankForAssessment(key);
+          pendingNewBankKey = key;
+          showNewBankForm(true);
         } else {
           pendingNewBankKey = key;
           openPanel('bank');
@@ -3179,7 +3057,8 @@
       if (pendingNewBankKey === key && ui && !ui.newBankForm.hidden) {
         return;
       }
-      await promptNewBankForAssessment(key);
+      pendingNewBankKey = key;
+      showNewBankForm(true);
     } finally {
       sessionCheckInFlight = false;
     }
@@ -3206,201 +3085,46 @@
   let lastHref = location.href;
 
   const UI_CSS = `
-    :host {
-      all: initial;
-      position: fixed;
-      right: 16px;
-      bottom: 16px;
-      z-index: 2147483647;
-      display: block;
-      pointer-events: none;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
-      color-scheme: light;
-    }
+    :host { all: initial; position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: block; pointer-events: none; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; color-scheme: light; }
     *, *::before, *::after { box-sizing: border-box; }
     [hidden] { display: none !important; }
-    .cxqb-wrap {
-      position: relative;
-      display: flex;
-      align-items: flex-end;
-      justify-content: flex-end;
-      pointer-events: none;
-    }
-    .launcher {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      border: 1px solid rgba(255,255,255,.18);
-      border-radius: 999px;
-      padding: 9px 14px 9px 12px;
-      background: #0f172a;
-      color: #f8fafc;
-      box-shadow: 0 12px 30px rgba(15,23,42,.28), 0 2px 5px rgba(15,23,42,.2);
-      font: 600 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-      cursor: pointer;
-      pointer-events: auto;
-      transition: transform .16s ease, box-shadow .16s ease;
-    }
+    .cxqb-wrap { position: relative; display: flex; align-items: flex-end; justify-content: flex-end; pointer-events: none; }
+    .launcher { display: inline-flex; align-items: center; gap: 8px; border: 1px solid rgba(255,255,255,.18); border-radius: 999px; padding: 9px 14px 9px 12px; background: #0f172a; color: #f8fafc; box-shadow: 0 12px 30px rgba(15,23,42,.28), 0 2px 5px rgba(15,23,42,.2); font: 600 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; cursor: pointer; pointer-events: auto; transition: transform .16s ease, box-shadow .16s ease; }
     .launcher:hover { transform: translateY(-2px); box-shadow: 0 16px 34px rgba(15,23,42,.34); }
     .launcher:focus-visible { outline: 3px solid #99f6e4; outline-offset: 2px; }
-    .launcher-dot {
-      width: 8px; height: 8px; border-radius: 50%;
-      background: #2dd4bf;
-      box-shadow: 0 0 0 3px rgba(45,212,191,.16);
+    .launcher-dot { width: 8px; height: 8px; border-radius: 50%; background: #2dd4bf; box-shadow: 0 0 0 3px rgba(45,212,191,.16); }
+    .launcher-count { min-width: 22px; padding: 2px 6px; border-radius: 999px; background: rgba(255,255,255,.14); color: #ccfbf1; text-align: center; font-variant-numeric: tabular-nums; }
+    .panel { position: absolute; right: 0; bottom: 0; width: min(356px, calc(100vw - 32px)); height: min(760px, calc(100vh - 24px)); max-height: min(760px, calc(100vh - 24px)); overflow: hidden; display: flex; flex-direction: column; border: 1px solid rgba(15,23,42,.1); border-radius: 22px; background: #fff; pointer-events: auto; box-shadow: 0 28px 70px rgba(15,23,42,.3), 0 3px 8px rgba(15,23,42,.12); animation: cxqb-rise .18s ease-out; }
+    @keyframes cxqb-rise { from { opacity: .2; transform: translateY(8px) scale(.985); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
     }
-    .launcher-count {
-      min-width: 22px; padding: 2px 6px; border-radius: 999px;
-      background: rgba(255,255,255,.14);
-      color: #ccfbf1; text-align: center; font-variant-numeric: tabular-nums;
-    }
-    .panel {
-      position: absolute;
-      right: 0; bottom: 0;
-      width: min(356px, calc(100vw - 32px));
-      height: min(760px, calc(100vh - 24px));
-      max-height: min(760px, calc(100vh - 24px));
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      border: 1px solid rgba(15,23,42,.1);
-      border-radius: 22px;
-      background: #fff;
-      pointer-events: auto;
-      box-shadow: 0 28px 70px rgba(15,23,42,.3), 0 3px 8px rgba(15,23,42,.12);
-      animation: cxqb-rise .18s ease-out;
-    }
-    @keyframes cxqb-rise {
-      from { opacity: .2; transform: translateY(8px) scale(.985); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
-    .panel-head {
-      flex: none;
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 16px 18px 14px;
-      color: #f8fafc;
-      background:
-        radial-gradient(120% 120% at 100% 0%, rgba(45,212,191,.28), transparent 45%),
-        linear-gradient(135deg, #0f2742 0%, #122e47 55%, #0f3a42 100%);
-    }
-    .eyebrow {
-      margin-bottom: 5px;
-      color: #99f6e4;
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: .14em;
-      text-transform: uppercase;
-    }
+    .panel-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 18px 14px; color: #f8fafc; background: radial-gradient(120% 120% at 100% 0%, rgba(45,212,191,.28), transparent 45%), linear-gradient(135deg, #0f2742 0%, #122e47 55%, #0f3a42 100%); }
+    .eyebrow { margin-bottom: 5px; color: #99f6e4; font-size: 10px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
     .panel-head h2 { margin: 0; font-size: 18px; line-height: 1.2; letter-spacing: -.01em; }
-    .collapse {
-      flex: none;
-      width: 28px; height: 28px; border-radius: 8px;
-      border: 1px solid rgba(255,255,255,.18);
-      background: rgba(255,255,255,.08);
-      color: #e2e8f0; font-size: 18px; line-height: 1;
-      cursor: pointer;
-    }
+    .collapse { flex: none; width: 28px; height: 28px; border-radius: 8px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08); color: #e2e8f0; font-size: 18px; line-height: 1; cursor: pointer; }
     .collapse:hover { background: rgba(255,255,255,.16); }
     .collapse:focus-visible { outline: 2px solid #99f6e4; outline-offset: 2px; }
-    .tab-bar {
-      flex: none;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
-      padding: 9px 12px;
-      background: #f8fafc;
-      border-bottom: 1px solid #e2e8f0;
-    }
-    .tab {
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      min-height: 36px;
-      padding: 8px 8px;
-      border: 0; border-radius: 11px;
-      background: transparent;
-      color: #64748b;
-      font: 700 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-      cursor: pointer;
-      transition: background .14s ease, color .14s ease, box-shadow .14s ease;
-    }
+    .tab-bar { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 9px 12px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
+    .tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 8px 8px; border: 0; border-radius: 11px; background: transparent; color: #64748b; font: 700 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; cursor: pointer; transition: background .14s ease, color .14s ease, box-shadow .14s ease; }
     .tab:hover { color: #0f172a; background: #eef2f7; }
     .tab.is-active { color: #0f172a; background: #fff; box-shadow: 0 1px 3px rgba(15,23,42,.12); }
     .tab:focus-visible { outline: 2px solid #14b8a6; outline-offset: 2px; }
-    .tab-badge {
-      min-width: 18px; padding: 1px 5px; border-radius: 999px;
-      background: #be123c; color: #fff;
-      font-size: 10px; line-height: 1.3; font-variant-numeric: tabular-nums;
-    }
-    .panel-body {
-      flex: 1 1 auto;
-      min-height: 0;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      padding: 16px 18px;
-      background: #fff;
-    }
+    .tab-badge { min-width: 18px; padding: 1px 5px; border-radius: 999px; background: #be123c; color: #fff; font-size: 10px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+    .panel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 16px 18px; background: #fff; }
     .panel-body > * { flex: none; }
-    .stats {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
-      margin-bottom: 14px;
-    }
-    .stat {
-      display: flex; flex-direction: column; gap: 2px;
-      padding: 12px 13px;
-      border: 1px solid #e2e8f0;
-      border-radius: 14px;
-      background: #f8fafc;
-    }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .stat { display: flex; flex-direction: column; gap: 2px; padding: 12px 13px; border: 1px solid #e2e8f0; border-radius: 14px; background: #f8fafc; }
     .stat strong { font-size: 22px; line-height: 1.1; color: #0f172a; font-variant-numeric: tabular-nums; }
     .stat span { color: #64748b; font-size: 11px; }
-    .status {
-      display: flex; align-items: flex-start; gap: 8px;
-      min-height: 36px;
-      margin-bottom: 14px;
-      padding: 10px 12px;
-      border-radius: 12px;
-      background: #f8fafc;
-      color: #475569;
-      font-size: 12px;
-      line-height: 1.45;
-    }
-    .status-dot {
-      flex: none; width: 7px; height: 7px; margin-top: 4px; border-radius: 50%;
-      background: #94a3b8;
-    }
+    .status { display: flex; align-items: flex-start; gap: 8px; min-height: 36px; margin-bottom: 14px; padding: 10px 12px; border-radius: 12px; background: #f8fafc; color: #475569; font-size: 12px; line-height: 1.45; }
+    .status-dot { flex: none; width: 7px; height: 7px; margin-top: 4px; border-radius: 50%; background: #94a3b8; }
     .status-dot.ok { background: #14b8a6; box-shadow: 0 0 0 3px rgba(20,184,166,.12); }
     .status-dot.warn { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245,158,11,.12); }
     .status-dot.error { background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,.12); }
-    .correction-card {
-      margin-bottom: 14px;
-      padding: 13px;
-      border: 1px solid #fecaca;
-      border-radius: 14px;
-      background:
-        radial-gradient(120% 100% at 100% 0%, rgba(254,202,202,.45), transparent 60%),
-        linear-gradient(135deg, #fff7ed 0%, #fff1f2 100%);
-    }
-    .correction-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .correction-title { color: #9a3412; font-size: 12px; font-weight: 800; letter-spacing: .02em; }
-    .correction-badge {
-      flex: none;
-      padding: 3px 7px;
-      border-radius: 999px;
-      background: #fee2e2;
-      color: #991b1b;
-      font-size: 10px;
-      font-weight: 700;
-    }
+    .correction-card { margin-bottom: 14px; padding: 13px; border: 1px solid #fecaca; border-radius: 14px; background: radial-gradient(120% 100% at 100% 0%, rgba(254,202,202,.45), transparent 60%), linear-gradient(135deg, #fff7ed 0%, #fff1f2 100%); }
+    .correction-badge { flex: none; padding: 3px 7px; border-radius: 999px; background: #fee2e2; color: #991b1b; font-size: 10px; font-weight: 700; }
     .correction-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 9px 0; }
-    .correction-stat {
-      display: flex; align-items: baseline; justify-content: space-between; gap: 6px;
-      padding: 7px 9px;
-      border: 1px solid rgba(251,146,60,.2);
-      border-radius: 9px;
-      background: rgba(255,255,255,.72);
-    }
+    .correction-stat { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 7px 9px; border: 1px solid rgba(251,146,60,.2); border-radius: 9px; background: rgba(255,255,255,.72); }
     .correction-stat span { color: #9a3412; font-size: 10.5px; }
     .correction-stat strong { color: #7c2d12; font-size: 16px; line-height: 1.1; font-variant-numeric: tabular-nums; }
     .correction-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -3408,241 +3132,70 @@
     .btn.correction-wrong:hover:not(:disabled) { background: #9f1239; border-color: #9f1239; }
     .btn.correction-answer { background: #fff; border-color: #d97706; color: #92400e; }
     .btn.correction-answer:hover:not(:disabled) { background: #fffbeb; border-color: #b45309; }
-    .correction-hint { margin-top: 8px; color: #9a3412; font-size: 10px; line-height: 1.45; }
-    .correction-page-head {
-      display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
-      margin-bottom: 8px;
-    }
-    .correction-page-eyebrow {
-      margin-bottom: 4px;
-      color: #c2410c; font-size: 10px; font-weight: 800;
-      letter-spacing: .12em;
-    }
-    .correction-page-title {
-      margin: 0; color: #7c2d12;
-      font-size: 18px; line-height: 1.2; letter-spacing: -.01em;
-    }
-    .correction-lead {
-      margin: 0 0 12px;
-      color: #64748b; font-size: 11.5px; line-height: 1.55;
-    }
-    .correction-empty {
-      margin-bottom: 14px;
-      padding: 20px 14px;
-      border: 1px dashed #fecaca;
-      border-radius: 14px;
-      background: #fff7ed;
-      color: #9a3412;
-      font-size: 12px;
-      line-height: 1.55;
-      text-align: center;
-    }
+    .correction-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+    .correction-page-eyebrow { margin-bottom: 4px; color: #c2410c; font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+    .correction-page-title { margin: 0; color: #7c2d12; font-size: 18px; line-height: 1.2; letter-spacing: -.01em; }
+    .correction-empty { margin-bottom: 14px; padding: 20px 14px; border: 1px dashed #fecaca; border-radius: 14px; background: #fff7ed; color: #9a3412; font-size: 12px; line-height: 1.55; text-align: center; }
     .correction-tools { margin-top: 10px; margin-bottom: 14px; grid-template-columns: 1fr; }
-    .correction-foot {
-      margin-top: auto; padding-top: 10px;
-      border-top: 1px solid #fee2e2;
-      color: #9a3412; font-size: 10px; line-height: 1.5;
-    }
+    .correction-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid #fee2e2; color: #9a3412; font-size: 10px; line-height: 1.5; }
     .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 8px; }
-    .btn {
-      min-height: 38px;
-      padding: 9px 12px;
-      border: 1px solid #cbd5e1;
-      border-radius: 11px;
-      background: #fff;
-      color: #1e293b;
-      font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-      cursor: pointer;
-      transition: background .14s ease, border-color .14s ease, transform .14s ease;
-    }
+    .btn { min-height: 38px; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 11px; background: #fff; color: #1e293b; font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; cursor: pointer; transition: background .14s ease, border-color .14s ease, transform .14s ease; }
     .btn:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; }
     .btn:active:not(:disabled) { transform: translateY(1px); }
     .btn:focus-visible { outline: 2px solid #14b8a6; outline-offset: 2px; }
     .btn:disabled { opacity: .45; cursor: not-allowed; }
     .btn.primary { background: #0f766e; border-color: #0f766e; color: #fff; }
     .btn.primary:hover:not(:disabled) { background: #115e59; border-color: #115e59; }
-    .file-card {
-      margin: 14px 0;
-      padding: 14px;
-      border: 1px solid #e2e8f0;
-      border-radius: 14px;
-      background: #f8fafc;
-    }
+    .file-card { margin: 14px 0; padding: 14px; border: 1px solid #e2e8f0; border-radius: 14px; background: #f8fafc; }
     .file-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .file-title {
-      min-width: 0;
-      overflow: hidden;
-      color: #334155;
-      font-size: 12px;
-      font-weight: 700;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .file-badge {
-      flex: none;
-      padding: 3px 7px;
-      border-radius: 999px;
-      background: #e2e8f0;
-      color: #475569;
-      font-size: 10px;
-      font-weight: 700;
-    }
+    .file-title { min-width: 0; overflow: hidden; color: #334155; font-size: 12px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+    .file-badge { flex: none; padding: 3px 7px; border-radius: 999px; background: #e2e8f0; color: #475569; font-size: 10px; font-weight: 700; }
     .file-badge.ok { background: #ccfbf1; color: #0f766e; }
     .file-badge.warn { background: #fef3c7; color: #92400e; }
     .file-badge.error { background: #fee2e2; color: #991b1b; }
-    .file-desc { margin: 6px 0 10px; color: #64748b; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
-    .bank-current {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      margin-top: 10px;
-      padding: 8px 10px;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      background: #fff;
-      color: #64748b;
-      font-size: 11px;
-      line-height: 1.35;
-    }
-    .bank-current strong {
-      min-width: 0;
-      overflow: hidden;
-      color: #0f172a;
-      font-size: 11.5px;
-      font-weight: 700;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
+    .bank-current { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; color: #64748b; font-size: 11px; line-height: 1.35; }
+    .bank-current strong { min-width: 0; overflow: hidden; color: #0f172a; font-size: 11.5px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
     .bank-select-row { margin-top: 10px; }
     .file-card > .btn-grid { margin-top: 10px; }
-    .bank-select-row select {
-      width: 100%;
-      min-height: 36px;
-      padding: 8px 10px;
-      border: 1px solid #cbd5e1;
-      border-radius: 10px;
-      background: #fff;
-      color: #334155;
-      font: 600 11.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-    }
+    .bank-select-row select { width: 100%; min-height: 36px; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: #334155; font: 600 11.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
     .bank-select-row select:focus-visible { outline: 2px solid #14b8a6; outline-offset: 1px; }
     .bank-select-row select:disabled { opacity: .55; }
-    .new-bank-form {
-      margin-top: 10px;
-      padding: 10px;
-      border: 1px solid #99f6e4;
-      border-radius: 11px;
-      background: #f0fdfa;
-    }
-    .new-bank-form input {
-      width: 100%;
-      min-height: 36px;
-      padding: 8px 10px;
-      border: 1px solid #99f6e4;
-      border-radius: 9px;
-      background: #fff;
-      color: #0f172a;
-      font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
-    }
+    .new-bank-form { margin-top: 10px; padding: 10px; border: 1px solid #99f6e4; border-radius: 11px; background: #f0fdfa; }
+    .new-bank-form input { width: 100%; min-height: 36px; padding: 8px 10px; border: 1px solid #99f6e4; border-radius: 9px; background: #fff; color: #0f172a; font: 600 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
     .new-bank-form input:focus-visible { outline: 2px solid #14b8a6; outline-offset: 1px; }
     .new-bank-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
     .new-bank-actions .btn { min-height: 30px; padding: 6px 10px; }
-    .switch {
-      display: flex; align-items: center; gap: 10px;
-      margin-top: 10px;
-      color: #334155;
-      font-size: 12px;
-      line-height: 1.35;
-      cursor: pointer;
-    }
-    .switch input {
-      position: absolute;
-      width: 1px; height: 1px;
-      opacity: 0;
-      pointer-events: none;
-    }
-    .switch .track {
-      flex: none;
-      position: relative;
-      width: 34px; height: 20px; border-radius: 999px;
-      background: #cbd5e1;
-      transition: background .16s ease;
-    }
-    .switch .track::after {
-      content: "";
-      position: absolute; top: 2px; left: 2px;
-      width: 16px; height: 16px; border-radius: 50%;
-      background: #fff;
-      box-shadow: 0 1px 3px rgba(15,23,42,.22);
-      transition: transform .16s ease;
-    }
+    .switch { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: #334155; font-size: 12px; line-height: 1.35; cursor: pointer; }
+    .switch input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .switch .track { flex: none; position: relative; width: 34px; height: 20px; border-radius: 999px; background: #cbd5e1; transition: background .16s ease; }
+    .switch .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(15,23,42,.22); transition: transform .16s ease; }
     .switch input:checked + .track { background: #0f766e; }
     .switch input:checked + .track::after { transform: translateX(14px); }
     .switch input:focus-visible + .track { outline: 3px solid rgba(20,184,166,.35); outline-offset: 2px; }
     .switch input:disabled + .track { opacity: .45; }
-    .notice {
-      margin-top: 10px;
-      padding: 9px 10px;
-      border-radius: 9px;
-      font-size: 11px;
-      line-height: 1.45;
-      background: #ecfeff;
-      color: #155e75;
-      word-break: break-word;
-    }
+    .notice { margin-top: 10px; padding: 9px 10px; border-radius: 9px; font-size: 11px; line-height: 1.45; background: #ecfeff; color: #155e75; word-break: break-word; }
     .notice[data-tone="warn"] { background: #fffbeb; color: #92400e; }
     .notice[data-tone="error"] { background: #fef2f2; color: #991b1b; }
     .notice[data-tone="success"] { background: #ecfdf5; color: #166534; }
-    .panel-stage {
-      position: relative;
-      flex: 1 1 auto;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-    }
+    .panel-stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
     .panel-stage > .panel-body { flex: 1 1 auto; min-height: 0; }
-    .notice.global-notice {
-      position: absolute;
-      left: 14px; right: 14px; bottom: 56px;
-      z-index: 5;
-      margin: 0;
-      box-shadow: 0 10px 26px rgba(15,23,42,.16);
-    }
+    .notice.global-notice { position: absolute; left: 14px; right: 14px; bottom: 56px; z-index: 5; margin: 0; box-shadow: 0 10px 26px rgba(15,23,42,.16); }
     .recent { margin-top: 14px; margin-bottom: 14px; border-top: 1px solid #e2e8f0; padding-top: 12px; }
-    .recent summary {
-      color: #64748b; font-size: 11px; font-weight: 600;
-      cursor: pointer; user-select: none;
-    }
+    .recent summary { color: #64748b; font-size: 11px; font-weight: 600; cursor: pointer; user-select: none; }
     .recent-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-    .recent-item {
-      display: flex; align-items: flex-start; gap: 7px;
-      padding: 7px 8px;
-      border-radius: 8px;
-      background: #f8fafc;
-      color: #475569;
-      font-size: 11px;
-      line-height: 1.45;
-    }
+    .recent-item { display: flex; align-items: flex-start; gap: 7px; padding: 7px 8px; border-radius: 8px; background: #f8fafc; color: #475569; font-size: 11px; line-height: 1.45; }
     .recent-type { flex: none; color: #0f766e; font-weight: 700; }
     .recent-stem { min-width: 0; overflow-wrap: anywhere; }
     .recent-empty { color: #94a3b8; font-size: 11px; }
-    .panel-foot {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      margin-top: auto; padding-top: 11px;
-      border-top: 1px solid #e2e8f0;
-      color: #94a3b8; font-size: 10px; line-height: 1.4;
-    }
-    .link {
-      flex: none;
-      border: 0; background: transparent; padding: 0;
-      color: #0f766e; font-family: inherit; font-size: 11px; font-weight: 600; line-height: 1.2;
-      cursor: pointer;
-    }
+    .panel-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; padding-top: 11px; border-top: 1px solid #e2e8f0; color: #94a3b8; font-size: 10px; line-height: 1.4; }
+    .link { flex: none; border: 0; background: transparent; padding: 0; color: #0f766e; font-family: inherit; font-size: 11px; font-weight: 600; line-height: 1.2; cursor: pointer; }
     .link:hover { text-decoration: underline; }
     .link.danger { color: #b91c1c; }
     .link:focus-visible { outline: 2px solid #14b8a6; outline-offset: 2px; }
-    @media (prefers-reduced-motion: reduce) {
-      .panel, .launcher, .btn, .switch .track, .switch .track::after { animation: none; transition: none; }
+    @media (prefers-reduced-motion: reduce) { .panel, .launcher, .btn, .switch .track, .switch .track::after { animation: none; transition: none; }
     }
-    @media print { .cxqb-wrap, .launcher, .panel { display: none !important; } }
+    @media print { .cxqb-wrap, .launcher, .panel { display: none !important; }
+    }
   `;
 
   const UI_HTML = `
@@ -3775,58 +3328,25 @@
     template.innerHTML = UI_HTML.trim();
     shadow.append(style, template.content);
 
-    const refs = {
-      host,
-      shadow,
-      launcher: shadow.getElementById('cxqb-launcher'),
-      launcherCount: shadow.getElementById('cxqb-launcher-count'),
-      panel: shadow.getElementById('cxqb-panel'),
-      collapse: shadow.getElementById('cxqb-collapse'),
-      tabBar: shadow.getElementById('cxqb-tabs'),
-      tabBank: shadow.getElementById('cxqb-tab-bank'),
-      tabCorrection: shadow.getElementById('cxqb-tab-correction'),
-      tabCorrectionBadge: shadow.getElementById('cxqb-tab-corr-badge'),
-      pageBank: shadow.getElementById('cxqb-page-bank'),
-      pageCorrection: shadow.getElementById('cxqb-page-correction'),
-      total: shadow.getElementById('cxqb-total'),
-      added: shadow.getElementById('cxqb-added'),
-      statusDot: shadow.getElementById('cxqb-status-dot'),
-      status: shadow.getElementById('cxqb-status'),
-      correctionCard: shadow.getElementById('cxqb-corr-card'),
-      correctionCount: shadow.getElementById('cxqb-corr-count'),
-      correctionGraded: shadow.getElementById('cxqb-corr-graded'),
-      correctionWrong: shadow.getElementById('cxqb-corr-wrong'),
-      correctionWrongBtn: shadow.getElementById('cxqb-corr-wrong-btn'),
-      correctionAnswerBtn: shadow.getElementById('cxqb-corr-answer-btn'),
-      correctionEmpty: shadow.getElementById('cxqb-corr-empty'),
-      correctionRescan: shadow.getElementById('cxqb-corr-rescan'),
-      scan: shadow.getElementById('cxqb-scan'),
-      exportButton: shadow.getElementById('cxqb-export'),
-      fileTitle: shadow.getElementById('cxqb-folder-title'),
-      fileBadge: shadow.getElementById('cxqb-file-badge'),
-      currentBank: shadow.getElementById('cxqb-current-bank'),
-      bankSelect: shadow.getElementById('cxqb-bank-select'),
-      newBankForm: shadow.getElementById('cxqb-new-bank-form'),
-      newBankName: shadow.getElementById('cxqb-new-bank-name'),
-      newBankCreate: shadow.getElementById('cxqb-new-bank-create'),
-      newBankCancel: shadow.getElementById('cxqb-new-bank-cancel'),
-      newBank: shadow.getElementById('cxqb-new-bank'),
-      folderPick: shadow.getElementById('cxqb-folder-pick'),
-      endBank: shadow.getElementById('cxqb-end-bank'),
-      sync: shadow.getElementById('cxqb-sync'),
-      autoCapture: shadow.getElementById('cxqb-auto-capture'),
-      autoWrite: shadow.getElementById('cxqb-auto-write'),
-      notice: shadow.getElementById('cxqb-notice'),
-      recent: shadow.getElementById('cxqb-recent'),
-      clear: shadow.getElementById('cxqb-clear')
-    };
+    const refs = { host, shadow };
+    const refIds = (
+      'launcher launcher-count panel collapse tabs tab-bank tab-correction tab-corr-badge ' +
+      'page-bank page-correction total added status-dot status corr-card corr-count corr-graded ' +
+      'corr-wrong corr-wrong-btn corr-answer-btn corr-empty corr-rescan scan export folder-title ' +
+      'file-badge current-bank bank-select new-bank-form new-bank-name new-bank-create ' +
+      'new-bank-cancel new-bank folder-pick end-bank sync auto-capture auto-write notice recent clear'
+    ).split(' ');
+    for (const id of refIds) {
+      const key = id.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+      refs[key] = shadow.getElementById(`cxqb-${id}`);
+    }
     ui = refs;
 
     refs.launcher.addEventListener('click', () => openPanel());
     refs.collapse.addEventListener('click', () => closePanel());
     refs.tabBank.addEventListener('click', () => setActiveTab('bank'));
     refs.tabCorrection.addEventListener('click', () => setActiveTab('correction'));
-    refs.tabBar.addEventListener('keydown', (event) => {
+    refs.tabs.addEventListener('keydown', (event) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
         return;
       }
@@ -3835,13 +3355,14 @@
       setActiveTab(next);
       (next === 'bank' ? refs.tabBank : refs.tabCorrection).focus();
     });
-    refs.scan.addEventListener('click', () => scanEverywhere());
-    refs.exportButton.addEventListener('click', () => exportTxt());
-    refs.correctionWrongBtn.addEventListener('click', () => exportWrongQuestions());
-    refs.correctionAnswerBtn.addEventListener('click', () => exportCorrectAnswers());
-    refs.correctionRescan.addEventListener('click', () => scanEverywhere());
+    refs.export.addEventListener('click', () => exportTxt());
+    refs.corrWrongBtn.addEventListener('click', () => exportWrongQuestions());
+    refs.corrAnswerBtn.addEventListener('click', () => exportCorrectAnswers());
     refs.folderPick.addEventListener('click', () => selectFolder());
     refs.newBank.addEventListener('click', () => showNewBankForm(true));
+    [refs.scan, refs.corrRescan].forEach((button) =>
+      button.addEventListener('click', () => scanEverywhere())
+    );
     refs.newBankCancel.addEventListener('click', () => {
       hideNewBankForm();
       lastNewBankNoticeKey = '';
@@ -3849,15 +3370,9 @@
       writeSession();
     });
     refs.newBankCreate.addEventListener('click', async () => {
-      if (refs.newBankCreate.disabled) {
-        return;
-      }
       refs.newBankCreate.disabled = true;
-      try {
-        await createNewBankFile(refs.newBankName.value);
-      } finally {
-        refs.newBankCreate.disabled = false;
-      }
+      try { await createNewBankFile(refs.newBankName.value); }
+      finally { refs.newBankCreate.disabled = false; }
     });
     refs.newBankName.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') {
@@ -3867,19 +3382,11 @@
     });
     refs.endBank.addEventListener('click', async () => {
       refs.endBank.disabled = true;
-      try {
-        await endCurrentBank({ requestPermission: true });
-      } finally {
-        updateUI();
-      }
+      try { await endCurrentBank({ requestPermission: true }); }
+      finally { updateUI(); }
     });
     refs.sync.addEventListener('click', async () => {
-      const ok = await syncTxtFile({
-        requestPermission: true,
-        manual: true,
-        allowEmpty: true
-      });
-      if (ok) {
+      if (await syncTxtFile({ requestPermission: true, manual: true, allowEmpty: true })) {
         await refreshBankFiles();
         scheduleScan(200);
       }
@@ -4033,19 +3540,19 @@
       (question) => question.wrong === true
     ).length;
 
-    ui.correctionCard.hidden = !hasCorrection;
-    ui.correctionEmpty.hidden = hasCorrection;
-    ui.correctionCount.textContent = `已识别 ${correctionQuestions.length} 题`;
-    ui.correctionGraded.textContent = String(correctionQuestions.length);
-    ui.correctionWrong.textContent = hasCorrection && wrongKnown ? String(wrongCount) : '—';
-    ui.correctionWrongBtn.disabled = !hasCorrection || wrongCount === 0;
-    ui.correctionAnswerBtn.disabled = !hasCorrection;
+    ui.corrCard.hidden = !hasCorrection;
+    ui.corrEmpty.hidden = hasCorrection;
+    ui.corrCount.textContent = `已识别 ${correctionQuestions.length} 题`;
+    ui.corrGraded.textContent = String(correctionQuestions.length);
+    ui.corrWrong.textContent = hasCorrection && wrongKnown ? String(wrongCount) : '—';
+    ui.corrWrongBtn.disabled = !hasCorrection || wrongCount === 0;
+    ui.corrAnswerBtn.disabled = !hasCorrection;
 
     if (hasCorrection && wrongKnown && wrongCount > 0) {
-      ui.tabCorrectionBadge.hidden = false;
-      ui.tabCorrectionBadge.textContent = wrongCount > 99 ? '99+' : String(wrongCount);
+      ui.tabCorrBadge.hidden = false;
+      ui.tabCorrBadge.textContent = wrongCount > 99 ? '99+' : String(wrongCount);
     } else {
-      ui.tabCorrectionBadge.hidden = true;
+      ui.tabCorrBadge.hidden = true;
     }
     ui.tabCorrection.title = hasCorrection
       ? `错题订正：已识别 ${correctionQuestions.length} 题${
@@ -4053,7 +3560,7 @@
         }`
       : '错题订正';
 
-    ui.fileTitle.textContent = folderHandle
+    ui.folderTitle.textContent = folderHandle
       ? `题库文件夹 · ${folderHandle.name}`
       : '题库文件夹';
     ui.fileBadge.textContent = fileBadgeText();
@@ -4063,7 +3570,6 @@
     } else if (
       fileHandleState === 'prompt' ||
       fileHandleState === 'denied' ||
-      fileHandleState === 'invalid' ||
       fileHandleState === 'otherOrigin' ||
       (fileHandleState === 'granted' && fileLastError)
     ) {
@@ -4072,7 +3578,7 @@
       ui.fileBadge.classList.add('error');
     }
 
-    ui.currentBank.textContent = currentBankLabel();
+    ui.currentBank.textContent = hasActiveBank() ? session.currentFile : '未开始';
     ui.currentBank.title = session.currentFile || '';
     ui.folderPick.disabled = !HAS_FILE_SYSTEM_ACCESS || bankOpInFlight;
     ui.folderPick.textContent = folderHandle ? '更换文件夹' : '选择文件夹';
@@ -4165,7 +3671,7 @@
       const shouldMergeBank = IS_TOP ? wantsBank && canRecordToBank() : wantsBank;
       if (IS_TOP) {
         try {
-          updateCorrectionQuestions(questions);
+          updateCorrectionFrame('top', questions, location.href.split('#')[0]);
         } catch (error) {
           console.warn('[学习通题库] 更新订正模式失败', error);
         }
