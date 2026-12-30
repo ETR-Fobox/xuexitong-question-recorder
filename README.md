@@ -6,5 +6,3 @@ Tampermonkey userscript for Chaoxing/Xuexitong: record assignment and exam quest
 Tampermonkey的学习通自动题库脚本，可自动记录作业/考试题目并可导出为TXT题库，并带有错题导出和答案导出功能。
 
 
-
-[中文说明](README.zh-CN.md)
